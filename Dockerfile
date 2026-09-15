@@ -65,7 +65,7 @@ COPY --from=binwalk-builder /usr/local/bin/lzfse \
 
 # Install runtime unpackers and firmware utilities
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl wget git python3 python3-dev clang \
+    ca-certificates curl wget git python3 python3-dev python3-pip clang \
     7zip zstd srecord tar unzip sleuthkit cabextract \
     lz4 lzop unrar unyaffs cpio device-tree-compiler \
     zlib1g liblz4-1 liblzma5 liblzo2-2 libucl1 libbz2-1.0 \
@@ -75,9 +75,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 
-# =================== BINWALK END =======================
+# ==========================================
+# Python dependencies
+# ========================================
+
+RUN pip install --no-cache-dir --break-system-packages prompt_toolkit rich
 
 
 WORKDIR /workspace
-CMD ["/bin/bash"]
+ENTRYPOINT ["python3", "/workspace/main.py"]
+# CMD ["/bin/bash"]
 
