@@ -5,6 +5,7 @@ set -euo pipefail
 # What this script does
 # 1. Install Docker
 # 2. Enable Docker service
+# 3. Create symlink
 #
 
 echo "[+] Installing minimal Docker engine..."
@@ -31,3 +32,30 @@ fi
 
 echo "[+] Starting the Docker service..."
 sudo systemctl enable --now docker
+
+
+# -------------------------------------------------------------------
+# Create symlink
+# -------------------------------------------------------------------
+SYMLINK_PATH="/usr/local/bin/iotsec.tools"
+INIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+RUN_SCRIPT="${INIT_DIR}/run.sh"
+
+# Ensure target script exists and is executable
+if [[ ! -f "${RUN_SCRIPT}" ]]; then
+    echo "[!] Target execution script '${RUN_SCRIPT}' does not exist."
+    exit 1
+fi
+
+chmod +x "${RUN_SCRIPT}"
+
+# Check and update symlink if missing or pointing to the wrong path
+if [[ ! -L "${SYMLINK_PATH}" || "$(readlink -f "${SYMLINK_PATH}")" != "${RUN_SCRIPT}" ]]; then
+    echo "[*] Setting up global symlink at ${SYMLINK_PATH}..."
+    sudo ln -sf "${RUN_SCRIPT}" "${SYMLINK_PATH}"
+
+    echo "[+] Symlink created in ${SYMLINK_PATH} -> ${RUN_SCRIPT}"
+    echo "[+] You may now execute the tool by running 'iotsec.tools'."
+else
+    echo "[+] Global symlink already configured: ${SYMLINK_PATH}"
+fi

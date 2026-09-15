@@ -4,9 +4,8 @@ set -euo pipefail
 
 #
 # What this script does
-# 1. Create symlink from global /usr/local/bin 
-# 2. Build/rebuild Docker image (depending on past builds or flag option)
-# 3. Launch Docker container
+# 1. Build/rebuild Docker image (depending on past builds or flag option)
+# 2. Launch Docker container
 #
 
 IMAGE_NAME="iotsec.tools"
@@ -106,21 +105,6 @@ if [[ ! -f "${INSTALL_DIR}/Dockerfile" ]]; then
     echo "[!] No Dockerfile found in tool installation directory (${INSTALL_DIR})."
     exit 1
 fi
-
-# -------------------------------------------------------------------
-# Create symlink
-# -------------------------------------------------------------------
-SYMLINK_PATH="/usr/local/bin/iotsec.tools"
-
-if [[ ! -L "${SYMLINK_PATH}" || "$(readlink -f "${SYMLINK_PATH}")" != "${REAL_SCRIPT_PATH}" ]]; then
-    echo "[*] Setting up global symlink at ${SYMLINK_PATH}..."
-    sudo ln -sf "${REAL_SCRIPT_PATH}" "${SYMLINK_PATH}"
-    sudo chmod +x "${SYMLINK_PATH}"
-
-    echo "[+] Symlink created in ${SYMLINK_PATH}."
-    echo "[+] You may now execute the tool by running 'iotsec.tools'."
-fi
-
 
 # -------------------------------------------------------------------
 # Pre-flight Docker checks to ensure it is installed on the system
