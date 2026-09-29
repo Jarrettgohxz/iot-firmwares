@@ -79,7 +79,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Python dependencies
 # ========================================
 
-RUN pip install --no-cache-dir --break-system-packages prompt_toolkit rich
+RUN pip install --no-cache-dir --break-system-packages prompt_toolkit rich litellm
 
 
 WORKDIR /workspace
