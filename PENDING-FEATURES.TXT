@@ -1,0 +1,27 @@
+1. improve docker env security (run.sh)
+- currently allows root docker process to access entire (or specified filesystem)
+- to restrict to only a few needed directories: firmwares, etc.
+- IDEA: create a separate "workspace" folder in the root dir, isolated and is the only folder that docker env can access during runtime -> all firmware files, etc. that the user wants to pass to the tool will be done there
+-> not a concrete security measure, still requires apparmor/seccomp, etc.
+
+2. LLM
+- command to list out all available models
+    - include in documentation too
+- final input to the model for :sum should not appear in buffer, else model will say "i saw a final :sum in the input and get confused"
+    - others to exclude from context: help, cofig, context, only include useful outputs -> plan how to classify
+- global variable to control prompt for :sum (session.py, special_sum function) 
+    - additional question can be programmatically inserted only if user input additional follow up question
+    - special_sum -> stream_reply -> stream, so does this mean system prompt set in config applies to :sum?
+
+- ERRORS TO FIX: chat -> prompt something -> esc to cancel on first run -> 
+"Waiting for model response ... (esc to cancel)error: AttributeError: partially initialized module 'litellm' from '/usr/local/lib/python3.13/dist-packages/litellm/__init__.py' has no attribute 'utils' (most likely due to a circular import)
+"
+
+3. Integrate Claude code CLI interface into "chat" feature
+- or better to stick to simple API calls?
+
+4. seperate LLM prompt based on category
+- tool/CLI help -> special ":tool" command -> model connected with RAG or fine-tuned with documentation
+- general enquiry/:sum
+    - normal models
+    - xpentester fine-tuned with IoT security knowledge (local or custom-hosted)

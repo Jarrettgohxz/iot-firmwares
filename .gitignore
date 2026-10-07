@@ -1,0 +1,13 @@
+# The API key. The settings files are the shareable half of the
+# configuration; this is the half that is not.
+.env
+
+# User state, written by the tool: a workspace's overrides, and the
+# firmware/binaries it points at.
+workspace/config.json
+workspace/firmwares/*
+workspace/binaries/*
+
+# Python bytecode
+__pycache__/
+*.py[cod]

@@ -1,475 +1,138 @@
-#!/usr/bin/env python3
-"""
-iotsec.tools - interactive console entrypoint.
-
-A prompt_toolkit + Rich REPL that talks to any LLM litellm can reach
-(local Ollama, OpenAI, Anthropic, OpenRouter, vLLM, ...).
-
-Usage inside the REPL
-    help              list available commands
-    chat [<msg>]      open a chat prompt bound to the current model
-    ~<text>           one-shot query straight to the model, no session
-    model [<name>]    show or switch the active model
-    exit              leave
-
-Extending: register a new command with the @command() / @chat_command()
-decorators (see the "Command registry" section). Nothing else needs touching.
-"""
+"""iotsec.tools - thin entrypoint (NOTES-SIMPLE.txt section 7)."""
 
 from __future__ import annotations
 
 import asyncio
-import html
 import os
-from dataclasses import dataclass, field
-from typing import Awaitable, Callable
+import sys
 
-from prompt_toolkit import PromptSession
-from prompt_toolkit.formatted_text import HTML
-from prompt_toolkit.history import InMemoryHistory
-from rich import box
-from rich.console import Console
-from rich.live import Live
-from rich.markdown import Markdown
-from rich.panel import Panel
-from rich.table import Table
-from rich.text import Text
+from iotsec import banner
+from iotsec.buffer import OutputBuffer
+from iotsec.config import Config
+from iotsec.console import Console
+from iotsec.core import Session, install_ctrl_c
+from iotsec.loader import load_modules
 
-try:  # soft dependency: the console still starts if litellm is missing
-    import litellm
-except ImportError:  # pragma: no cover
-    litellm = None
+USAGE = """usage: iotsec.tools [--help]
 
+  iotsec.tools is a REPL; it deliberately has no one-shot flags yet.
+  Start it, then type `load <module>`. At any point, `help` lists what is
+  valid where you are standing, and `exit` leaves one layer - or quits, at
+  the main prompt. Neither takes a colon; nothing does.
 
-console = Console()
+  `--help` is the only flag, and it is handled on its own in main().
 
-# ------------------------------------------------------------------
-# Banner and prompt cosmetics (placeholders - customise freely)
-# ------------------------------------------------------------------
+targets are read from the mounted workspace, and are not configurable:
+  /workspace/firmwares   what the firmware target menu lists
+  /workspace/binaries    what the binary target menu lists
 
-BANNER_TITLE = "iotsec.tools"
-BANNER_SUBTITLE = "IoT security research console · placeholder banner"
-BANNER_WIDTH = 64  # pinned so the box does not clip its own subtitle
+settings are read from config.json and changed at the prompt:
+  config                 show every setting and its value
+  config <name>=<value>  change one; it is written back
+  config <name>=         clear it here, so the default applies again
 
-# prompt_toolkit ansicolour name per prompt type
-PROMPT_ACCENTS = {"main": "ansicyan", "chat": "ansimagenta"}
+  /app/config.defaults.json  the global default, baked into the image; read
+                             first, and never written
+  /workspace/config.json     the mounted workspace's own; wins over it key by
+                             key, and is where a change is written - so settings
+                             follow the directory given to `run.sh --dir`
 
-# LLM 'chat' system prompt
-DEFAULT_SYSTEM_PROMPT = (
-    "You are iotsec.tools, an assistant for IoT and embedded security research. "
-    "Be concise and technical; prefer concrete commands, file paths and payloads."
-)
+  model, api_base, temperature, system_prompt are the settings. The buffer and
+  `:sum` budgets are NOT settings: they size a structure built at startup.
 
+the API key is the one environment variable left:
+  IOTSEC_API_KEY         provider key, forwarded from .env by run.sh
 
-MAIN_PROMPT = "iotsec.tools"
-CHAT_PROMPT = "chat"
-
-# ------------------------------------------------------------------
-# Configuration
-# ------------------------------------------------------------------
+no LLM setting has a default: an unset model or a missing key is reported, and
+the rest of the tool keeps working."""
 
 
-@dataclass
-class Config:
-    """Runtime settings, overridable via environment or at the prompt."""
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else list(argv)
 
-    model: str = field(
-        default_factory=lambda: os.getenv("IOTSEC_MODEL", "ollama/llama3.1")
-    )
-    # Only needed for self-hosted endpoints (eg. http://localhost:11434 for Ollama)
-    api_base: str | None = field(default_factory=lambda: os.getenv("IOTSEC_API_BASE"))
-    temperature: float = field(
-        default_factory=lambda: float(os.getenv("IOTSEC_TEMPERATURE", "0.2"))
-    )
-    system_prompt: str = field(
-        default_factory=lambda: os.getenv("IOTSEC_SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT)
-    )
-    prompt_titles: dict[str, str] = field(
-        default_factory=lambda: {"main": MAIN_PROMPT, "chat": CHAT_PROMPT}
-    )
+    config = Config.load()
+    console = Console(buffer=OutputBuffer())
+    session = Session(config, console)
 
+    for problem in config.problems:
+        console.print("config: %s" % problem)
 
-@dataclass
-class Repl:
-    """Mutable state shared across the session."""
-
-    config: Config
-    running: bool = True
-    in_chat: bool = False
-    transcript: list[dict[str, str]] = field(default_factory=list)
-
-
-class CommandError(Exception):
-    """User-facing failure: reported without a traceback."""
-
-
-# ------------------------------------------------------------------
-# Command registry (extension point)
-# ------------------------------------------------------------------
-
-
-Handler = Callable[["Repl", str], Awaitable[None]]
-
-
-@dataclass(frozen=True)
-class Command:
-    name: str
-    summary: str
-    handler: Handler
-    usage: str = ""
-    aliases: tuple[str, ...] = ()
-
-
-COMMANDS: dict[str, Command] = {}  # main prompt, invoked bare (eg. `chat`)
-CHAT_COMMANDS: dict[str, Command] = {}  # chat prompt, invoked with `/` (eg. `/exit`)
-
-
-def _register(
-    table: dict[str, Command],
-    name: str,
-    summary: str,
-    usage: str,
-    aliases: tuple[str, ...],
-    handler: Handler,
-) -> None:
-    cmd = Command(name=name, summary=summary, handler=handler, usage=usage, aliases=aliases)
-    for key in (name, *aliases):
-        table[key] = cmd
-
-
-def command(
-    name: str, summary: str = "", usage: str = "", aliases: tuple[str, ...] = ()
-):
-    """Register a command on the main prompt."""
-
-    def decorator(handler: Handler) -> Handler:
-        _register(COMMANDS, name, summary, usage, aliases, handler)
-        return handler
-
-    return decorator
-
-
-def chat_command(
-    name: str, summary: str = "", usage: str = "", aliases: tuple[str, ...] = ()
-):
-    """Register a command available inside a chat session (/name)."""
-
-    def decorator(handler: Handler) -> Handler:
-        _register(CHAT_COMMANDS, name, summary, usage, aliases, handler)
-        return handler
-
-    return decorator
-
-
-def list_commands(table: dict[str, Command]) -> list[Command]:
-    """Unique commands, aliases collapsed."""
-    seen: set[str] = set()
-    unique: list[Command] = []
-    for cmd in table.values():
-        if cmd.name not in seen:
-            seen.add(cmd.name)
-            unique.append(cmd)
-    return sorted(unique, key=lambda c: c.name)
-
-
-# ------------------------------------------------------------------
-# LLM definition ('chat' feature)
-# ------------------------------------------------------------------
-
-
-def _delta_text(chunk) -> str:
-    """Pull the streamed text out of a litellm chunk, tolerating empty ones."""
-    choices = getattr(chunk, "choices", None) or []
-    if not choices:
-        return ""
-    delta = getattr(choices[0], "delta", None)
-    return getattr(delta, "content", None) or ""
-
-
-async def complete(repl: "Repl", messages: list[dict[str, str]]) -> str:
-    """Stream a completion to the terminal and return the full reply text."""
-    if litellm is None:
-        raise CommandError("litellm is not installed · run 'pip install litellm'.")
-
-    kwargs: dict = {
-        "model": repl.config.model,
-        "messages": messages,
-        "temperature": repl.config.temperature,
-        "stream": True,
-    }
-    if repl.config.api_base:
-        kwargs["api_base"] = repl.config.api_base
+    modules, failures = load_modules()
+    for name, error in failures:
+        _report_module_failure(name, error)
 
     try:
-        stream = await litellm.acompletion(**kwargs)
-    except Exception as exc:
-        raise CommandError(f"{repl.config.model}: {exc}") from exc
+        if "-h" in argv or "--help" in argv:
+            console.show(USAGE)
+            return 0
 
-    reply = ""
-    try:
-        with Live(
-            Markdown(""),
-            console=console,
-            refresh_per_second=10,
-            vertical_overflow="visible",
-        ) as live:
-            async for chunk in stream:
-                delta = _delta_text(chunk)
-                if delta:
-                    reply += delta
-                    live.update(Markdown(reply))
-    except KeyboardInterrupt:
-        console.print("\n[dim]· generation interrupted[/dim]")
-    except Exception as exc:
-        console.print()
-        raise CommandError(f"{repl.config.model}: {exc}") from exc
+        _greeting(console, config, modules)
 
-    if reply:
-        console.print()
-    else:
-        console.print("[dim]· empty response[/dim]")
-    return reply
+        for argument in argv:
+            if argument not in ("-h", "--help"):
+                console.show("ignoring argument %r: this is a REPL, not a "
+                             "one-shot command" % argument)
 
-
-async def ask_model(repl: "Repl", prompt: str, *, remember: bool) -> str:
-    """Send a single user message, optionally carrying the chat transcript."""
-    messages: list[dict[str, str]] = []
-    if repl.config.system_prompt:
-        messages.append({"role": "system", "content": repl.config.system_prompt})
-    if remember:
-        messages.extend(repl.transcript)
-    messages.append({"role": "user", "content": prompt})
-
-    reply = await complete(repl, messages)
-
-    if remember:
-        repl.transcript.append({"role": "user", "content": prompt})
-        if reply:
-            repl.transcript.append({"role": "assistant", "content": reply})
-    return reply
-
-
-# ------------------------------------------------------------------
-# Built-in commands
-# ------------------------------------------------------------------
-
-
-def render_help(table: dict[str, Command], prefix: str = "") -> None:
-    grid = Table(
-        title="commands", title_justify="left", show_edge=False, box=None, pad_edge=False
-    )
-    grid.add_column("command", style="cyan", no_wrap=True)
-    grid.add_column("description", style="white")
-    for cmd in list_commands(table):
-        # usage is written as "<name> <args>"; show it whole, minus the name
-        args = cmd.usage[len(cmd.name) :].strip() if cmd.usage.startswith(cmd.name) else ""
-        grid.add_row(f"{prefix}{cmd.name} {args}".rstrip(), cmd.summary)
-    console.print(grid)
-
-
-@command("help", summary="List available commands", aliases=("?",))
-@chat_command("help", summary="List chat commands", aliases=("?",))
-async def cmd_help(repl: "Repl", arg: str) -> None:
-    render_help(CHAT_COMMANDS if repl.in_chat else COMMANDS, "/" if repl.in_chat else "")
-    if not repl.in_chat:
-        console.print(
-            "[dim]prefix a line with '~' to query the model directly, "
-            "or run 'chat' for a full session[/dim]"
-        )
-
-
-@command("chat", summary="Open a chat session with the current model", usage="chat [<message>]")
-async def cmd_chat(repl: "Repl", arg: str) -> None:
-    repl.in_chat = True
-    console.print(
-        f"[dim]chatting with [b]{repl.config.model}[/b] · "
-        "/exit to return · /clear to reset · Ctrl-D to leave[/dim]"
-    )
-    try:
-        if arg:
-            await ask_model(repl, arg, remember=True)
-        await chat_loop(repl)
-    finally:
-        repl.in_chat = False
-
-
-@command("model", summary="Show or switch the active model", usage="model [<name>]")
-@chat_command("model", summary="Show or switch the active model", usage="model [<name>]")
-async def cmd_model(repl: "Repl", arg: str) -> None:
-    if arg:
-        repl.config.model = arg
-        console.print(f"[green]✓[/green] model → [b]{arg}[/b]")
-        return
-    console.print(f"model: [b]{repl.config.model}[/b]")
-    console.print(
-        "[dim]eg. model ollama/qwen2.5-coder · model gpt-4o-mini · "
-        "model openrouter/anthropic/claude-sonnet-5[/dim]"
-    )
-
-
-@command("system", summary="Show, set or reset the system prompt", usage="system [<text>|reset]")
-async def cmd_system(repl: "Repl", arg: str) -> None:
-    if not arg:
-        console.print(Panel(repl.config.system_prompt or "[dim]<empty>[/dim]", title="system prompt"))
-        return
-    if arg.lower() == "reset":
-        repl.config.system_prompt = DEFAULT_SYSTEM_PROMPT
-        console.print("[green]✓[/green] system prompt reset to default")
-        return
-    repl.config.system_prompt = arg.strip().strip("\"'")
-    console.print("[green]✓[/green] system prompt updated")
-
-
-@command("clear", summary="Clear the terminal", aliases=("cls",))
-async def cmd_clear(repl: "Repl", arg: str) -> None:
-    console.clear()
-
-
-@command("exit", summary="Leave iotsec.tools", aliases=("quit", "q"))
-async def cmd_exit(repl: "Repl", arg: str) -> None:
-    repl.running = False
-
-
-@chat_command("exit", summary="Return to the main prompt", aliases=("quit", "back"))
-async def cmd_chat_exit(repl: "Repl", arg: str) -> None:
-    repl.in_chat = False
-
-
-@chat_command("clear", summary="Forget the current conversation")
-async def cmd_chat_clear(repl: "Repl", arg: str) -> None:
-    repl.transcript.clear()
-    console.print("[green]✓[/green] conversation cleared")
-
-
-# ------------------------------------------------------------------
-# Prompts and REPL loops (asyncio)
-# ------------------------------------------------------------------
-
-
-def prompt_message(repl: "Repl", prompt_type: str):
-    """Prompt text for `prompt_type`, built from the configured titles."""
-
-    # Fallback to the prompt_type itself keeps the prompt sane if a title was never set
-    title = html.escape(repl.config.prompt_titles.get(prompt_type, prompt_type))
-    accent = PROMPT_ACCENTS.get(prompt_type, "ansicyan")
-    
-    return HTML(f"<{accent}><b>{title}</b></{accent}><ansigreen><b>></b></ansigreen> ")
-
-
-def make_session(repl: "Repl") -> PromptSession:
-    return PromptSession(
-        history=InMemoryHistory(),
-        message=lambda: prompt_message(repl, "chat" if repl.in_chat else "main"),
-        bottom_toolbar=lambda: HTML(
-            f"<ansibrightblack> model: {html.escape(repl.config.model)} </ansibrightblack>"
-        ),
-    )
-
-
-async def dispatch(repl: "Repl", table: dict[str, Command], line: str) -> None:
-    """Look up and run a command from `line`, reporting failures as text."""
-    name, _, arg = line.partition(" ")
-    cmd = table.get(name)
-    if cmd is None:
-        console.print(f"[red]unknown command[/red] [b]{name}[/b] · try [b]help[/b]")
-        return
-    try:
-        await cmd.handler(repl, arg.strip())
-    except CommandError as exc:
-        console.print(f"[red]![/red] {exc}")
-    except Exception as exc:  # keep the REPL alive on unexpected errors
-        console.print(f"[red]! {type(exc).__name__}:[/red] {exc}")
-
-
-async def chat_loop(repl: "Repl") -> None:
-    session = make_session(repl)
-    while repl.running and repl.in_chat:
-        try:
-            line = (await session.prompt_async()).strip()
-        except KeyboardInterrupt:
-            continue  # Ctrl-C clears the line
-        except EOFError:
-            break  # Ctrl-D leaves the session
-
-        if not line:
-            continue
-        if line.startswith("/"):
-            await dispatch(repl, CHAT_COMMANDS, line[1:].strip())
-            continue
-        try:
-            await ask_model(repl, line, remember=True)
-        except CommandError as exc:
-            console.print(f"[red]![/red] {exc}")
-
-
-async def repl_loop(repl: "Repl") -> None:
-    session = make_session(repl)
-    while repl.running:
-        try:
-            line = (await session.prompt_async()).strip()
-        except KeyboardInterrupt:
-            continue  # Ctrl-C clears the line
-        except EOFError:
-            break  # Ctrl-D exits
-
-        if not line:
-            continue
-        if line.startswith("~"):
-            payload = line[1:].strip()
-            if not payload:
-                continue
-            try:
-                await ask_model(repl, payload, remember=False)
-            except CommandError as exc:
-                console.print(f"[red]![/red] {exc}")
-            continue
-        await dispatch(repl, COMMANDS, line)
-
-
-# ------------------------------------------------------------------
-# Entrypoint
-# ------------------------------------------------------------------
-
-
-def show_banner(repl: "Repl") -> None:
-    """Placeholder banner: swap BANNER_TITLE / BANNER_SUBTITLE (or the body) out."""
-    body = Text(justify="center")
-    body.append("model ", style="dim")
-    body.append(repl.config.model, style="green")
-    if repl.config.api_base:
-        body.append("\napi_base ", style="dim")
-        body.append(repl.config.api_base, style="green")
-    console.print(
-        Panel(
-            body,
-            title=f"[bold cyan]{BANNER_TITLE}[/bold cyan]",
-            subtitle=f"[dim]{BANNER_SUBTITLE}[/dim]",
-            box=box.ROUNDED,
-            border_style="cyan",
-            padding=(1, 4),
-            # expand must stay True, else Rich sizes the box to its content and
-            # truncates the subtitle instead of honouring `width`
-            width=min(BANNER_WIDTH, console.width),
-        )
-    )
-    console.print(
-        "[dim]type [b]help[/b] for commands · [b]chat[/b] for a session · "
-        "[b]~<question>[/b] to ask the model directly[/dim]\n"
-    )
-
-
-async def main() -> int:
-    repl = Repl(config=Config())
-    show_banner(repl)
-    if litellm is None:
-        console.print("[yellow]![/yellow] litellm not installed · model calls will fail\n")
-    try:
-        await repl_loop(repl)
+        install_ctrl_c()
+        asyncio.run(session.run())
+        console.show("")
     except KeyboardInterrupt:
         pass
-    console.print("[dim]bye[/dim]")
+    except BrokenPipeError:
+        _silence_stdout()
     return 0
 
 
+GREETING_LABEL = 7
+
+
+def _row(label, value):
+    return "%s [ %s ]" % (label.ljust(GREETING_LABEL), value)
+
+
+def _llm_row(config):
+    model = config.model
+    missing = config.llm_missing()
+    if not missing:
+        return _row("LLM", model)
+    notice = ("%s %s not set; `chat`, `:sum` and `:ask` will report this"
+              % (", ".join(missing),
+                 "is" if len(missing) == 1 else "are"))
+    return _row("LLM", "%s; %s" % (model, notice) if model else notice)
+
+
+def _greeting(console, config, modules):
+    if banner.should_show(console.stream):
+        console.show(console.paint(banner.render()))
+        console.show(banner.TAGLINE)
+    else:
+        console.show("iotsec.tools")
+
+    console.show(_row("modules", "  ".join(module.prompt_name
+                                           for module in modules)
+                      or "none loaded"))
+
+    console.show(_llm_row(config))
+
+    console.show(_row("start", "try `help`,"
+                               " `load <module>`, or directly invoke with `<module>` - eg."
+                               " `firmware`"))
+
+    console.show("")
+
+
+def _silence_stdout():
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+    except (OSError, AttributeError, ValueError):
+        pass
+
+
+def _report_module_failure(name, error):
+    sys.stderr.write("could not load module %s: %s: %s\n"
+                     % (name, type(error).__name__, error))
+
+
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    sys.exit(main(sys.argv[1:]))

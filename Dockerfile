@@ -82,7 +82,42 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip install --no-cache-dir --break-system-packages prompt_toolkit rich litellm
 
 
-WORKDIR /workspace
-ENTRYPOINT ["python3", "/workspace/main.py"]
+# ==========================================
+# The application
+# ========================================
+#
+# Baked in, and deliberately NOT under /workspace. A bind mount SHADOWS the
+# image at the path it covers, so code left at /workspace would disappear the
+# moment run.sh mounted the user's data there - the container would start with
+# an empty directory where its own source used to be. Code at /app, data at
+# /workspace, and the mount can only ever hide the second.
+#
+# The cost is that a code change needs a rebuild (`run.sh --rebuild`), which is
+# the trade this structure makes on purpose: the mounted directory is data and
+# nothing else, so a firmware image can never be mistaken for the tool that is
+# reading it.
+
+WORKDIR /app
+COPY main.py ./
+COPY iotsec/ ./iotsec/
+COPY tests/ ./tests/
+
+# The GLOBAL DEFAULT settings, read before the workspace's own. All four values
+# are null on purpose: no LLM default is defined in source, so a model is a
+# choice the user makes with `config`, not one the image makes for them. Baked
+# rather than mounted so the container has a complete, known set of settings even
+# with nothing mounted at all.
+#
+# Named `config.defaults.json` and NOT `config.json`, because the file that is
+# called `config.json` is the one inside a workspace: it wins over this key by
+# key, and it is the only one `config` ever writes. Two files, two names.
+COPY config.defaults.json ./
+
+# The data directory, created so the image is runnable on its own. run.sh
+# bind-mounts the host's workspace over it, which is the normal case - and that
+# mount is also what supplies /workspace/config.json.
+RUN mkdir -p /workspace/firmwares /workspace/binaries
+
+ENTRYPOINT ["python3", "/app/main.py"]
 # CMD ["/bin/bash"]
 

@@ -55,7 +55,9 @@ if [[ ! -L "${SYMLINK_PATH}" || "$(readlink -f "${SYMLINK_PATH}")" != "${RUN_SCR
     sudo ln -sf "${RUN_SCRIPT}" "${SYMLINK_PATH}"
 
     echo "[+] Symlink created in ${SYMLINK_PATH} -> ${RUN_SCRIPT}"
-    echo "[+] You may now execute the tool by running 'iotsec.tools'."
 else
     echo "[+] Global symlink already configured: ${SYMLINK_PATH}"
+
 fi
+
+echo "[+] You can execute the tool by running 'iotsec.tools'"

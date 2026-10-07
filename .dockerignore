@@ -1,0 +1,11 @@
+# The build context is the TOOL - not your secrets, and not the data.
+# The image survives `docker save`, so a key in a layer is a key published.
+
+.env
+workspace/
+.git
+.gitignore
+*.md
+NOTES*.txt
+*.zip
+__pycache__/

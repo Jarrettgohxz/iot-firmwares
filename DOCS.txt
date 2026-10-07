@@ -1,0 +1,571 @@
+================================================================================
+iotsec.tools - USER GUIDE
+================================================================================
+
+CONTENTS
+  1. Installation
+  2. Setup
+  3. Running the tool
+  4. Getting around
+  5. Commands
+  6. Modules
+  7. Talking to the model
+  8. Configuration
+  9. Your files
+  10. Troubleshooting
+  11. Quick reference
+
+
+--------------------------------------------------------------------------------
+1. INSTALLATION
+--------------------------------------------------------------------------------
+
+You need a Linux host with sudo and apt.
+
+  1. Install Docker and set up the command.
+
+         ./init.sh
+
+     This installs Docker if you do not have it, starts the service, and puts
+     an "iotsec.tools" command on your PATH.
+
+     If Docker was just installed, log out and back in before continuing - you
+     are added to the "docker" group, and group membership only applies at
+     login.
+
+  2. Build the tool.
+
+         iotsec.tools --rebuild
+
+     The first build takes several minutes: it compiles binwalk and the other
+     unpacking tools from source. After that, starting the tool takes seconds.
+
+  3. You are ready. Run `iotsec.tools`.
+
+
+--------------------------------------------------------------------------------
+2. SETUP
+--------------------------------------------------------------------------------
+
+PUT SOME FILES WHERE THE TOOL CAN SEE THEM
+
+The tool can only read one directory on your machine. By default that is the
+"workspace" folder next to the tool itself:
+
+    workspace/firmwares/    firmware images
+    workspace/binaries/     single binaries
+
+Both folders are created for you. Drop your files in and the tool's menus will
+list them.
+
+To use a different directory:
+
+    iotsec.tools --dir=/path/to/my/files
+
+ADD YOUR API KEY (only needed for the model features)
+
+The chat, `:sum` and `:ask` features need a key from your model provider.
+Everything else works without one.
+
+    cp .env.example .env
+
+then edit .env:
+
+    IOTSEC_API_KEY=your-key-here
+
+Write it UNQUOTED, with no spaces around the "=":
+
+    IOTSEC_API_KEY=sk-abc123      <- correct
+    IOTSEC_API_KEY="sk-abc123"    <- WRONG, the quotes become part of the key
+
+If you change the key later, just restart the tool - there is nothing to
+rebuild. New containers pick up the new .env automatically.
+
+
+--------------------------------------------------------------------------------
+3. RUNNING THE TOOL
+--------------------------------------------------------------------------------
+
+    iotsec.tools                    start the tool
+    iotsec.tools --dir=<PATH>       use a different folder for your files
+    iotsec.tools --rebuild          rebuild the tool (after an update)
+    iotsec.tools --test             run the tool's own test suite
+    iotsec.tools --help             show the options
+
+The tool is a console you type into, not a command you pass arguments to. Start
+it, then type commands at the prompt.
+
+
+--------------------------------------------------------------------------------
+4. GETTING AROUND
+--------------------------------------------------------------------------------
+
+The prompt tells you where you are:
+
+    iotsec.tools>            you are at the top level
+    firmware>                you are inside the firmware module
+    firmware:emulation>      you are inside the emulation sub-item
+
+The prompt does not show which file you have chosen. Type `show` to see that.
+
+TWO WAYS TO GO DEEPER, ONE WAY TO COME BACK
+
+    load <module>       go into a module, e.g. `load firmware`
+    use <submodule>     go into a sub-item of that module
+    exit                go back one step. At the top level, `exit` quits.
+
+You can also just type a module's name to enter it - `firmware` does the same
+thing as `load firmware`.
+
+If you get lost, type `help`. It lists exactly what works where you are
+standing, and nothing else. If you type something that does not work there, the
+tool tells you the shortest way to where it does.
+
+
+--------------------------------------------------------------------------------
+5. COMMANDS
+--------------------------------------------------------------------------------
+
+These work everywhere:
+
+    COMMAND                    WHAT IT DOES
+    help                       list the commands that work right here
+    config                     show the current settings
+    config <name>=<value>      change a setting, e.g. `config temperature=0.2`
+    config <name>=             clear a setting back to its default
+    context                    show the output the model would be given
+    clear                      clear the screen and forget recent output
+    exit                       go back one step; at the top level, quit
+
+These work at the top level and inside a module:
+
+    load                       list the modules you can enter
+    load firmware              enter the firmware module
+
+These work inside a module:
+
+    target                     show a menu of files to choose from
+    target /workspace/firmwares/x.bin     choose one directly
+    target unset               forget the chosen file
+    use                        list the sub-items of this module
+    use emulation              enter the emulation sub-item
+    show                       show the chosen file and any options set
+
+These work inside a sub-item:
+
+    set                        list the options you can set here
+    set mode=debug             set one
+    unset mode                 clear one
+    run                        start the work
+
+A few things worth knowing:
+
+  * Commands never take extra arguments. `unpack foo` is refused. Options are
+    set with `set`, inside a sub-item.
+  * A blank line does nothing. Esc clears what you typed, and Ctrl-D quits.
+  * Esc while the model is answering stops the answer. What had already
+    arrived stays on screen. See section 7. Ctrl-C does nothing while the model
+    is answering - it was the key for this, and it is not any more.
+  * `clear` forgets the recent output that `:sum` reads, but it does NOT clear
+    a chat conversation - use `reset` inside chat for that.
+
+THE ":" COMMANDS
+
+    :sum [question]       summarise the recent output, optionally answering a
+                          question about it
+    :ask <question>       ask a one-off question, with no context
+    :summarize            another spelling of :sum
+
+These work anywhere. See section 7.
+
+
+--------------------------------------------------------------------------------
+6. MODULES
+--------------------------------------------------------------------------------
+
+MODULE          USE IT FOR
+firmware (fw)   unpacking and emulating a firmware image
+binary (bin)    working on a single binary
+chat            talking to your model
+labs            lab exercises
+shell (sh)      running commands directly in the tool's environment
+
+-------------------------------------------------------------------------------
+firmware
+-------------------------------------------------------------------------------
+Enter with `firmware` or `load firmware`.
+
+    target                choose a firmware image from workspace/firmwares/
+    unpack                unpack it
+    use emulation         enter emulation
+    run                   start emulation
+
+The file menu lists .bin, .img, .hex, .elf, .trx, .chk and .rom files.
+
+Inside `emulation`:
+
+    set mode=debug        choose a mode (debug or kernel)
+    show                  check what you have set
+    run                   start it
+    exit                  stop it
+
+Leaving the emulation sub-item stops the emulation. There is no separate stop
+command to remember.
+
+-------------------------------------------------------------------------------
+binary
+-------------------------------------------------------------------------------
+Enter with `binary` or `load binary`.
+
+    target                choose a file from workspace/binaries/
+    example               a placeholder command
+
+-------------------------------------------------------------------------------
+labs
+-------------------------------------------------------------------------------
+Enter with `load labs`.
+
+    target <exercise-id>  choose an exercise, e.g. ex-sqlite-auth-bypass
+    example               a placeholder command
+
+The exercise list comes from an online service that is not connected yet, so
+the menu is empty and you must type the ID yourself.
+
+-------------------------------------------------------------------------------
+shell
+-------------------------------------------------------------------------------
+Enter with `shell` or `sh`.
+
+Whatever you type is run in the tool's own environment, unchanged:
+
+    binwalk -e /workspace/firmwares/router.bin
+    ls /workspace/firmwares
+    strings /workspace/binaries/app | head -50
+
+This is how you reach the tools that are installed but not yet wired to a
+command: binwalk, sasquatch, dumpifs, lzfse, dmg2img, 7z, unrar and others.
+
+-------------------------------------------------------------------------------
+chat
+-------------------------------------------------------------------------------
+See section 7.
+
+
+--------------------------------------------------------------------------------
+7. TALKING TO THE MODEL
+--------------------------------------------------------------------------------
+
+Requires the settings in section 8.
+
+CHAT - a conversation
+
+    load chat
+    (or just type: chat)
+
+Everything you type is sent to the model, and it remembers the conversation:
+
+    chat> what is a squashfs filesystem?
+    chat> and how would I unpack one?
+
+Two commands, if you need them:
+
+    history               show the conversation so far
+    reset                 forget the conversation, start fresh
+
+Leaving chat and coming back keeps the conversation. It is only cleared by
+`reset`.
+
+Keep an eye on length: the whole conversation is sent every time, so long chats
+cost more.
+
+:SUM - what just happened on screen?
+
+    :sum
+    :sum which of these errors is the real problem?
+
+This takes the last 200 lines of output the tool has printed and asks the model
+about them. Add your own question at the end if you want one answered.
+
+`clear` empties what `:sum` can see.
+
+WHAT THE MODEL CAN SEE
+
+    context
+
+Prints exactly the text `:sum` would be given, so you can check it before
+sending it. It needs no model and no API key, and looking does not change
+anything.
+
+Two things about that text are worth knowing:
+
+  * It is output, not the conversation. A chat history is separate, and `history`
+    inside chat is how you read that one. `reset` clears the chat; `clear`
+    clears this.
+  * Refusals ARE in it. If the tool refuses something, the `error:` line and its
+    hint are recorded too, so `:sum what went wrong?` can see what you are
+    asking about. So is a settings file that would not load, which scrolls away
+    before the first prompt.
+  * What is NOT in it is the tool's own furniture: the banner, the prompts, the
+    listings and menus, and the `:sum` answer itself. Nor are the short asides in
+    brackets - `(no reply)` and `(nothing buffered yet)` - which are grey on
+    screen precisely to mark them as not being output.
+
+:ASK - a quick one-off question
+
+    :ask what does the -e flag do in binwalk?
+
+No context, no memory. Handy right after `:sum`, because the answer becomes
+output that `:sum` can then work on.
+
+WHILE YOU WAIT
+
+A grey `Waiting for model response ... (esc to cancel)` line appears while
+the model is thinking and goes away the moment the answer starts. Answers arrive
+a piece at a time, so you can start reading before the model has finished.
+
+Before that there is a second line, `Preparing the model ...`, because the first
+model call of a session loads the model library and that takes a few seconds.
+The two lines are the same one changing, so you are never looking at a frozen
+screen wondering whether anything is happening.
+
+To stop either wait, press Esc - as the lines say. What had already arrived
+stays on screen and you get the prompt back. In a chat conversation the message
+you sent is kept, so `history` still shows it.
+
+Esc is the only key that stops a wait: Ctrl-C is ignored while one is running,
+so that the key you are told to press is the key that works. Everywhere else
+Ctrl-C is what it always was - at the prompt, Esc clears the line and Ctrl-C
+does the same, and Ctrl-C outside a wait still ends the program.
+
+Both lines are grey, and so are the other short asides the tool drops into
+output (`(no reply)`, `(nothing buffered yet)`). Grey marks anything the tool
+says about itself rather than a result, so an aside is never mistaken for output.
+The one other thing that is grey is a code span inside a model's answer, which
+the next section explains.
+
+HOW THE MODEL'S ANSWERS ARE PRINTED
+
+Models write in markdown, and the tool renders it rather than showing you the
+punctuation. Headings lose their `#` and are printed bold, `- ` bullets become
+`• `, `**bold**` is bold, `*italic*` is italic, and code between backticks is
+grey with the backticks removed - a fenced block loses both of its fence lines
+and its contents are grey.
+
+Anything the tool is not sure about is printed exactly as the model wrote it,
+so a table, a numbered list, `3 * 4` and `snake_case_name` all come through
+untouched, and a stray `**` that never closes stays a `**`.
+
+The answer still arrives a piece at a time; only the part of a marker that
+might still be completed is held back, which is a few words at most.
+
+Every line of an answer that has text on it is indented two spaces from the
+left edge, so it reads as the model talking rather than as the tool's own
+output. Blank lines stay blank.
+
+IN THE CHAT MODULE, WHAT YOU TYPE IS FRAMED
+
+The chat prompt is drawn between two rules:
+
+    ─────────────────────────────────────────────────────────────────────
+    chat> unpack it for me
+    ─────────────────────────────────────────────────────────────────────
+      Squashfs, little-endian MIPS
+      ...
+
+so the line you type is easy to find between two blocks of the model's prose.
+The rules are drawn only when you are typing at a terminal - a redirected
+session, or a script feeding the tool, does not get them - and they never reach
+the buffer that `:sum` reads, so they cannot end up summarised.
+
+The other modules keep the bare prompt they had: there is nothing at
+`firmware>` for a rule to separate a question from.
+
+IF THE MODEL IS NOT SET UP
+
+You get one line saying exactly what is missing and how to set it. Nothing else
+in the tool stops working.
+
+
+--------------------------------------------------------------------------------
+8. CONFIGURATION
+--------------------------------------------------------------------------------
+
+Four settings. Show them with `config`, change one with `config <name>=<value>`.
+
+    name              what it is                          example
+    model             which model to use                  config model=deepseek/deepseek-chat
+    api_base          a different server address, if you  config api_base=http://localhost:4000
+                      are self-hosting
+    temperature       how creative the answers are        config temperature=0.2
+    system_prompt     instructions sent with every        config system_prompt=be terse
+                      request
+
+Only `model` is required, and only for the model features. There is no default
+model - you choose one.
+
+The model name is written as "<provider>/<model>", for example:
+
+    deepseek/deepseek-chat
+    anthropic/claude-sonnet-5-5
+    openai/gpt-4o
+    ollama/llama3
+
+Changes take effect immediately and are saved, so they are still there next
+time. Clear a setting with an empty value:
+
+    config temperature=       back to the provider's own default
+
+DEFAULTS
+
+A setting you have not changed may come from the tool's built-in defaults. The
+`config` listing marks those with `(default)`. Anything with no value at all
+reads `(unset)`.
+
+THE API KEY
+
+`IOTSEC_API_KEY` is not a setting - it lives in `.env` and nowhere else. It is
+never written to a config file and never stored inside the tool. See section 2.
+
+The key must be present for the model features to work, even if you are running
+a local model that does not check keys. In that case put any non-empty value in
+.env.
+
+
+--------------------------------------------------------------------------------
+9. YOUR FILES
+--------------------------------------------------------------------------------
+
+ON YOUR MACHINE
+
+    <wherever you installed it>/
+        run.sh, init.sh, Dockerfile, ...     the tool
+        .env                                 your API key (never shared)
+        workspace/                           the folder the tool can read
+            firmwares/                       your firmware images
+            binaries/                        your binaries
+            config.json                      your settings (created on first change)
+
+"workspace/" is the default. `--dir=<PATH>` points the tool at a different
+folder instead, and that folder gets its own config.json.
+
+INSIDE THE TOOL
+
+Paths you type are the tool's own view of that folder:
+
+    /workspace/firmwares/router.bin
+
+So a file at `workspace/firmwares/router.bin` on your machine is
+`/workspace/firmwares/router.bin` in the tool.
+
+
+--------------------------------------------------------------------------------
+10. TROUBLESHOOTING
+--------------------------------------------------------------------------------
+
+"unknown command 'foo'"
+    That is not something you can type here. Run `help`.
+
+"load is not valid here" / "run is not valid here"
+    You are one level too deep or too shallow. The hint line tells you the
+    exact command that fixes it.
+
+"no submodule active"
+    Run `use <submodule>` first.
+
+"module 'binary' has no submodule 'foo'"
+    Run `use` on its own to see the list.
+
+"emulation has no argument 'bar'"
+    Run `set` on its own to see the list.
+
+"expected <name>=<value>"
+    You forgot the "=". It is `set mode=debug`, not `set mode debug`.
+
+"empty value for 'mode'"
+    To clear an option, use `unset mode`. Do not set it to nothing.
+
+"no targets found in /workspace/firmwares"
+    That folder is empty. Put a file in it and try again.
+
+"labs has no targets available"
+    The exercise list service is not connected yet. Set the ID by hand:
+    `target ex-sqlite-auth-bypass`.
+
+"not implemented yet: ..."
+    That feature is not written yet. See the last section.
+
+"LLM unavailable: model is not set"
+    You have not chosen a model. Run `config model=<provider>/<name>`.
+
+"LLM unavailable: ... IOTSEC_API_KEY ..."
+    Your key is missing. See section 2.
+
+"config: temperature: expected a number"
+    That setting needs a number, e.g. `config temperature=0.2`.
+
+"cancelled"
+    You pressed Esc while the model was answering, or while the library was
+    still loading. Whatever had arrived before you stopped it is still on screen,
+    and nothing is left half-sent.
+
+"(nothing buffered yet)"
+    `context` ran before anything had been printed. Run a command first.
+
+The tool says a directory does not exist
+    `--dir` needs a real path. Create it first.
+
+The tool will not start, or says you cannot reach Docker
+    Run `./init.sh`, and log out and back in if Docker was just installed.
+
+
+--------------------------------------------------------------------------------
+11. QUICK REFERENCE
+--------------------------------------------------------------------------------
+
+FIRST TIME
+    ./init.sh                              install Docker and the command
+    iotsec.tools --rebuild                 build it
+    cp .env.example .env                   add your API key (for model features)
+
+IN USE
+    firmware                               enter the firmware module
+    target                                 pick a file
+    unpack                                 unpack it
+    use emulation                          enter emulation
+    set mode=debug                         configure it
+    run                                    start it
+    exit                                   stop it, then leave
+    show                                   what is selected right now
+    help                                   what works right here
+
+MODEL
+    config model=deepseek/deepseek-chat    choose a model
+    chat                                   start a conversation
+    :sum what failed?                      summarise the recent output
+    :ask how do I unpack this?             quick one-off question
+    context                                what :sum would be given
+
+FILES
+    iotsec.tools --dir=/my/files           read a different folder
+    workspace/firmwares/                   where images go by default
+    workspace/binaries/                    where binaries go by default
+
+
+--------------------------------------------------------------------------------
+NOT YET IMPLEMENTED
+--------------------------------------------------------------------------------
+
+These exist but are not written yet - they say "not implemented yet" if you
+run them.
+
+    firmware    unpack                the unpacking itself
+    firmware    emulation > run       the emulator launch
+    binary      example               a placeholder command
+    labs        example               a placeholder command
+    labs        the target menu       the exercise service is not connected
+
+binwalk, sasquatch, dumpifs, lzfse, dmg2img, 7z, unrar and the rest ARE
+installed and working. Reach them through the shell module until a command
+drives them.
+
+================================================================================

@@ -1,0 +1,248 @@
+FUNCTION REFERENCE
+================================================================================
+Every function and method declared in the tool's own source, one line each, in
+file order. Methods are qualified by their class; "__init__" is the constructor.
+
+Read "->" as "does this". The spec (NOTES-SIMPLE.txt) says WHY each one exists;
+this file only says what is here.
+
+Files with no functions of their own are listed with a note rather than skipped,
+so the list is also a complete map of the tree.
+
+Scanned: main.py, iotsec/, iotsec/modules/. NOT scanned: tests/ and
+iotsec/__init__.py, iotsec/modules/__init__.py (empty).
+
+
+==== main.py ====
+1. main -> loads Config, builds the Console and Session, reports bad settings, prints the greeting, runs the REPL
+2. _row -> one bracketed greeting line, "label [ value ]", with any backticked command greyed
+3. _greeting -> the banner (on a terminal) then the three lines saying what can be loaded, whether the LLM is ready, and what to try
+4. _silence_stdout -> points stdout at /dev/null
+5. _report_module_failure -> names a module file that failed to import, instead of dropping it silently
+
+
+==== iotsec/__init__.py ====
+(no functions - the package docstring)
+
+
+==== iotsec/banner.py ====
+1. render -> the banner text, without a trailing newline
+2. should_show -> True when the art is worth drawing, i.e. the stream is a real terminal
+
+
+==== iotsec/buffer.py ====
+1. strip_ansi -> removes terminal escape sequences from text
+2. OutputBuffer.__init__ -> a bounded deque of committed lines plus the pending partial-line fragment
+3. OutputBuffer.write_chunk -> appends streamed text, committing a line only when its newline arrives
+4. OutputBuffer.record -> appends one whole line directly, for input the terminal already echoed
+5. OutputBuffer.snapshot -> recent output as plain text for the model, ANSI-stripped and elided head-and-tail with a marker saying how much was dropped
+6. OutputBuffer.__len__ -> committed lines plus the pending fragment, if any
+7. OutputBuffer.clear -> empties both the lines and the fragment; called by the "clear" global
+
+
+==== iotsec/commands.py ====
+1. _global_help -> "help": lists specials, globals, then the layer's own verbs and the module's commands, in four headed groups
+2. _list_verbs -> prints (spelling, help) rows aligned to HELP_COLUMN
+3. _list_commands -> prints a module's commands, annotating any whose required tool is missing
+4. _example_line -> the "usage: `x` eg. `y`" line under a listing, with only the two commands backticked
+5. _global_load -> "load <module>" enters a module; bare, lists what can be loaded and ends with an example
+6. _empty_target -> the refusal for a target menu with nothing in it, naming the directory and suffixes when the provider declares them
+7. _global_target -> "target <value>" sets it, bare opens the menu, "target unset" clears it and stays in the module
+8. _global_use -> "use <submodule>" enters a submode; bare, lists the current module's submodules
+9. _list_submodes -> the bare "use" answer: the module's submodes in declaration order, plus an example line
+10. _list_arguments -> the bare "set"/"unset" answer: a row per declared argument in declaration order, plus an example naming the first
+11. _global_set -> "set <name>=<value>"; bare, lists what the submode accepts; the value runs to the end of the line
+12. _global_unset -> "unset <name>" restores the default; bare, lists what the submode accepts and clears nothing
+13. _global_run -> "run": refuses any argument, then starts the active submode's work
+14. _global_show -> "show": prints the target and the arguments; refuses any argument
+15. _spell -> a setting's value as printed, with "None" shown as "(unset)"
+16. _show_config -> every setting and its live value in table order, marking the ones inherited from the defaults
+17. _global_config -> "config" prints the settings, or validates and writes one back, rebuilding the LLM client
+18. _global_clear -> empties the screen and the ":sum" buffer
+19. _global_exit -> pops one layer, or raises Quit at the main prompt
+20. stream_reply -> streams a model reply chunk by chunk to a chosen sink, turning any LLMError into a CommandError
+21. _special_sum -> ":sum": sends the buffer (and any extra question) to the model and shows the reply as chrome
+22. _special_ask -> ":ask": a one-shot question whose reply is output, so it is summarisable
+23. _colon_hint -> the hint for a ":name" that is really a global spelled with a colon, else None
+
+
+==== iotsec/config.py ====
+1. _text -> a non-empty stripped string, or None
+2. _number -> a float, or None; raises ValueError on anything that is not one
+3. _read -> the settings in one JSON file, plus any complaints about it
+4. Config.__init__ -> holds the merged values, the environment, the paths read, and which keys this file set itself
+5. Config.load -> reads the paths in order (later winning key by key), then the API key from the environment
+6. Config.get -> one setting by name; raises KeyError if there is no such setting
+7. Config.values -> every setting in table order, the shape config.json is written in
+8. Config.set -> validates and changes one setting, raising ValueError on a bad value; an empty value clears it
+9. Config.is_inherited -> is this value the defaults', rather than this file's own?
+10. Config.save -> writes only the overrides to the last file read; raises OSError on failure
+11. Config.llm_missing -> what the LLM layer requires and does not have, each named the way you would set it
+12. Config.llm_remedy -> how to set what llm_missing reported
+13. Config.__repr__ -> the live values, without the API key
+
+
+==== iotsec/console.py ====
+1. gray_commands -> every backticked span of text in GRAY, with the backticks consumed
+2. colorize -> text in a "#rrggbb" colour as an escape sequence; the one mechanism the banner and the prompt both use
+3. Console.__init__ -> holds the stream, the optional rich console, and the optional buffer to mirror output into
+4. Console.print -> command output: written AND recorded into the buffer
+5. Console.show -> UI chrome: written, never recorded
+6. Console._write -> the one choke point both paths go through, and so the only place the "did it say anything?" flag is set
+7. Console.clear -> clears the screen; a no-op when the stream is not a terminal
+8. Console.is_terminal -> True when the stream renders what is written rather than storing it
+9. Console.paint -> text in a colour, or unchanged when no terminal will show it
+10. Console.mark_commands -> gray_commands, but only where a terminal will show the colour
+11. Console.take_written -> has anything been written since the last call? Clears as it answers
+12. Console.width -> the rich console's width, else 80
+13. Console.has_rich -> is rich installed and in use
+
+
+==== iotsec/core.py ====
+(no functions - it re-exports the five engine modules and defines nothing)
+
+
+==== iotsec/declarations.py ====
+1. tool_available -> is this executable on PATH? Probed once per process, then cached
+2. missing_tools -> which of these names are not on PATH, in declaration order
+3. reset_tool_cache -> drops the probe cache; for tests, and for a reload
+4. Handler.__init__ -> one command: name, one-line help, async run(session), and a requires override
+5. Handler.__repr__ -> "<Handler name>"
+6. Argument.__init__ -> one declared option: name, default, one-line help
+7. Argument.__repr__ -> "<Argument name>"
+8. _check_argument_name -> refuses an argument named "target", which is module state with its own verb
+9. _argument_table -> turns Argument objects, bare names or (name, default, help) tuples into a {name -> Argument} table
+10. argument_hint -> what a bare "unset" should suggest next, given the submode
+11. _unknown_argument_hint -> the hint for "set <name>=..." naming something the submode does not declare
+12. _set_example -> the "set" line shown to someone who typed one without "=": the submode's own if declared, else derived from its first argument
+13. Submode.__init__ -> a named scope: description, arguments, on_run/on_exit, requires, needs_target, set_example
+14. Submode.argument -> declarator adding one argument to the submode and returning it
+15. Submode.values -> the stored values with declared defaults filled in, in declaration order
+16. Submode.__repr__ -> "<Submode name>"
+17. Module.__init__ -> a module's whole description: name, aliases, prompt_name, target rule, commands, on_plain, submodes
+18. Module.command -> decorator registering an async handler as a command on this module
+19. Module.decorate -> the inner half of that decorator; registers and returns the handler unchanged
+20. Module.menu_options -> the current target choices, evaluating a callable provider at each call
+21. Module.__repr__ -> "<Module name>"
+22. register_module -> registers a module under its name and every alias, refusing a global name or a duplicate
+23. resolve_module -> whole-token lookup by name or alias; never a prefix match
+24. registered_modules -> every registered module, once each, in registration order
+25. module_names -> every name and alias, sorted
+26. clear_registry -> empties the registry; for tests, and for a reload
+
+
+==== iotsec/errors.py ====
+1. CommandError.__init__ -> a line that cannot be carried out, with the message and an optional hint the REPL prints
+2. Stub.__init__ -> "not implemented yet: <name>", with an optional detail in brackets
+
+
+==== iotsec/grammar.py ====
+1. verbs_at -> the built-in verbs valid at a layer, as (spelling, help), in table order
+2. layer_name -> which of the three layers the session is at: MAIN, MODULE or SUBMODE
+3. layer_hint -> the shortest way to reach a layer that accepts this verb
+4. check_verb_layer -> refuses a verb at a layer VERBS omits it from, with that hint
+
+
+==== iotsec/llm.py ====
+1. LLM.__init__ -> holds the Config; the litellm module itself is imported on first use
+2. LLM._provider -> imports litellm on first call, turning its absence into an LLMError naming the package
+3. LLM.check -> raises LLMError unless the layer can actually run; called eagerly, before any iteration
+4. LLM.stream -> returns an iterator of reply chunks, having checked first
+5. LLM.complete -> collects a streamed reply into one string
+6. LLM._kwargs -> the call payload: model and messages, plus only the optional values that are actually set
+7. LLM._iterate -> the generator behind stream, turning a provider failure into an LLMError
+
+
+==== iotsec/loader.py ====
+1. load_modules -> imports every module file in a package, reporting any that fail by name
+
+
+==== iotsec/paths.py ====
+1. app_dir -> a named entry under the tool's own root, e.g. config.defaults.json
+2. workspace_dir -> a named entry under the data root, e.g. firmwares
+
+
+==== iotsec/session.py ====
+1. Layer.__init__ -> one entry on the stack: its kind, the name it holds, and the state that scope owns
+2. Layer.__repr__ -> "<Layer kind value>"
+3. Session.__init__ -> the single mutable object: config, console, buffer, layer stack, work handles, transcript, and the reader
+4. Session.print -> command output: written and buffered
+5. Session.show -> UI chrome: written, never buffered
+6. Session.llm -> the LLM layer, built on demand and rebuilt when a setting changes
+7. Session.forget_llm -> drops the client so the next call rebuilds it
+8. Session.module_index -> index of the topmost module layer, or None at the main prompt
+9. Session.active_module -> the Module on top of the stack, or None
+10. Session.module_layer -> the topmost module layer, or None at the main prompt
+11. Session.submode_layer -> the innermost submode layer of the active module, or None
+12. Session.active_submodes -> the submode layers above the topmost module, oldest first
+13. Session.submode_of -> the Submode a layer names, or None if the module no longer has it
+14. Session.active_submode -> the Submode that "set", "unset" and "run" apply to, or None
+15. Session.target -> the active module's target, or None
+16. Session.arguments -> the active submode layer's stored values, or None outside one
+17. Session.prompt -> the prompt, derived from the stack and never stored
+18. Session.push -> appends a layer, refusing once the depth cap is reached
+19. Session.enter_module -> "load <module>": pushes a module layer, or REPLACES the current one and everything above it
+20. Session.set_target -> "target <value>": validates, then writes into the module layer
+21. Session.clear_target -> "target unset": drops the target while staying in the module; returns the previous one
+22. Session.enter_submode -> "use <submodule>": asks for a target if the submode needs one, then pushes the layer
+23. Session.set_argument -> "set <name>=<value>": validates against the declaration, then stores
+24. Session.unset_argument -> "unset <name>": forgets the stored value, restoring the default if there is one
+25. Session._writable_submode_layer -> the layer "set"/"unset" may write to, or a CommandError saying why not
+26. Session.exit -> removes exactly one layer, running on_exit; False when nothing is left to remove
+27. Session.run_submode -> "run": starts the active submode's work, refusing if something is already running
+28. Session.show_state -> "show": prints the target and the arguments as chrome
+29. Session.require_target -> the active target, opening the menu if none is loaded
+30. Session.choose_target -> draws the numbered menu and reads a selection, raising on a cancel or a bad number
+31. Session.requires_for -> a handler's tools: its own override, else the module's
+32. Session.dispatch -> routes one line: specials, then globals, then the module's commands, then plain input
+33. Session.run_handler -> refuses a remainder, then checks the tool requirement, then runs the handler
+34. Session.run_special -> routes a ":name [args]" line through the closed special namespace
+35. Session.read_line -> reads one line, printing the prompt itself only when the reader will not
+36. Session.run -> the one REPL loop: prompt, read, dispatch, and a blank line when something was said
+37. _painted_prompt -> the prompt with its title in maroon: everything before the last ">"
+38. default_reader -> builds the line reader for a stream, returning (read, draws_prompt)
+39. read_with_input -> the bare input() reader, used when prompt_toolkit is absent but the stream is a terminal
+40. read_with_ptk -> the prompt_toolkit reader, wrapped so the prompt's escape codes print rather than show
+41. read_plain -> the reader for a pipe: no prompt, no editing, EOF at the end
+
+
+==== iotsec/modules/__init__.py ====
+(no functions - the package marker)
+
+
+==== iotsec/modules/_common.py ====
+1. stub -> builds a handler that raises Stub with the given detail, for work not written yet
+2. handler -> the async handler that stub() returns and the decorator registers
+3. run_tool -> runs an external tool and prints its output through session.print, blocking so callers wrap it in asyncio.to_thread
+4. require_file -> a validate_target for modules whose target is a file on disk: expands "~", then demands a real file
+5. file_targets -> builds a menu provider listing the files in a directory with the given suffixes
+6. provider -> the callable that provider's directory is re-read by, so the menu reflects the disk at open time
+7. shell_executable -> the shell to run for "raw" commands: $SHELL, else /bin/bash
+
+
+==== iotsec/modules/binary.py ====
+1. cmd_example -> the placeholder command: fetches the target, announces itself, and raises Stub
+
+
+==== iotsec/modules/chat.py ====
+1. _plain -> every line that is not one of this module's commands is a message: records it, streams a reply, records that
+2. cmd_history -> prints the conversation so far, or says the transcript is empty
+3. cmd_reset -> clears the transcript and reports how many turns went
+
+
+==== iotsec/modules/firmware.py ====
+1. run_emulation -> "run": fetches the target, announces itself, and hands off to start_emulation with the resolved values
+2. stop_emulation -> called whenever the emulation layer is popped, which is what makes a bare "exit" enough
+3. cmd_unpack -> the placeholder command: fetches the target, announces itself, and raises Stub
+4. start_emulation -> FILL ME: launches the target under QEMU and returns a handle that says the work is running
+5. _values -> the set arguments, skipping the unset ones, for a stub message
+
+
+==== iotsec/modules/labs.py ====
+1. validate_exercise -> this module's own target rule: an exercise id, not a path; the core applies none of its own
+2. list_exercises -> the menu provider, a callable so it reflects the API at open time
+3. cmd_example -> the placeholder command: fetches the target, announces itself, and raises Stub
+
+
+==== iotsec/modules/shell.py ====
+1. _plain -> passes the line to the shell unchanged, un-tokenised, to avoid quoting and globbing surprises
